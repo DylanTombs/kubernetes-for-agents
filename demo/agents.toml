@@ -1,27 +1,48 @@
-# The fleet from the video. Nothing here calls a model: the machines and the agents are simulated.
+# The demo fleet. The machines and the agents' work are made up, so it's free. Times run 60x faster than real ones.
+[fleet]
+at_once = 6
+dollars_per_day = 30
+
 [defaults]
-image = "demo"
+minutes = 15
+retries = 2
+dollars = 0.50
+
+[agents.claude-find-bugs]
+provider = "claude"
+every = "*/20 * * * *"
+task = "Find the change most likely to cause a bug."
+then = ["claude-fix-bugs"]
 
 [agents.claude-fix-bugs]
-every = "*/10 * * * *"
-task = "fix the failing tests"
+provider = "claude"
+task = "Fix the problem in the input and add a test."
+edit = true
+then = ["chatgpt-review"]
 
-[agents.chatgpt-write-tests]
-every = "0 * * * *"
-task = "write tests for the last change"
+[agents.chatgpt-review]
+provider = "chatgpt"
+task = "Check if this change is right."
+priority = 10
+
+[agents.chatgpt-triage]
+provider = "chatgpt"
+every = "*/15 * * * *"
+task = "Sort new issues."
 
 [agents.gemini-read-docs]
-every = "0 2 * * *"
-task = "read the docs and list what changed"
+provider = "gemini"
+every = "*/30 * * * *"
+task = "Read the docs and list what changed."
 
 [agents.grok-watch-news]
-every = "*/5 * * * *"
-task = "watch the news"
+provider = "grok"
+every = "*/10 * * * *"
+task = "Watch the news."
+shell = true
 
-[agents.claude-review-prs]
-every = "*/15 * * * *"
-task = "review open pull requests"
-
-[agents.chatgpt-triage-issues]
-every = "*/30 * * * *"
-task = "sort new issues"
+[agents.gemini-explain-failure]
+provider = "gemini"
+on = ["tests-failed"]
+task = "Find out why the build failed."
+priority = 20

@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Agent fleet</title>
+<style>
+:root{--ink:#1a1a1a;--dim:#6b6b6b;--line:#e3e3e3;--bg:#fff;--soft:#f6f6f6;--Succeeded:#1f6f43;--Failed:#b3261e;--Running:#1a56b0;--Queued:#8a6d1a}
+@media(prefers-color-scheme:dark){:root{--ink:#e8e8e8;--dim:#9a9a9a;--line:#333;--bg:#161616;--soft:#1f1f1f;--Succeeded:#5fbf8a;--Failed:#f08a82;--Running:#7fb0f5;--Queued:#d9b95b}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg)}main{max-width:1180px;margin:0 auto;padding:26px 20px 80px}h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 8px}.dim{color:var(--dim)}
+.budget{height:8px;background:var(--soft);margin:12px 0 4px}.budget i{display:block;height:100%;background:var(--ink)}table{width:100%;border-collapse:collapse}td,th{text-align:left;vertical-align:top;padding:7px 14px 7px 0;border-top:1px solid var(--line)}th{color:var(--dim);font-weight:500;border:0}.n{white-space:nowrap}
+#lanes{display:grid;grid-template-columns:190px 1fr auto;gap:0 12px;align-items:center}#lanes>*{border-top:1px solid var(--line);height:34px;display:flex;align-items:center}.lane{position:relative;overflow:hidden}.lane i{position:absolute;top:9px;height:16px;min-width:4px;border-radius:2px}
+button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:2px 10px;cursor:pointer}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:10px;margin:8px 0;font:12.5px/1.5 ui-monospace,monospace}
+</style><main><h1>Agent fleet</h1><div class="dim" id="top">Waiting for the first look at the cluster…</div><div class="budget"><i id="bar"></i></div><div class="dim" id="money"></div><h2>The last <span id="span"></span></h2><div id="lanes"></div><h2>Tasks</h2><table id="tasks"></table></main>
+<script>
+const $=i=>document.getElementById(i),E=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),open=new Set(),C=p=>`var(--${p})`
+const went=t=>{const s=Math.max(0,Math.round(t));return s<90?s+"s":s<5400?Math.round(s/60)+"m":s<172800?Math.round(s/3600)+"h":Math.round(s/86400)+"d"}
+async function run(n){await fetch("run/"+encodeURIComponent(n),{method:"POST",headers:{"X-Fleet":"1"}})}
+let last="";async function tick(){try{const t=await(await fetch("state.json")).text();if(t!=last){last=t;draw(JSON.parse(t))}}catch{$("top").textContent="Lost the fleet. Is it still running?"}setTimeout(tick,1000)}
+function draw(s){if(!s.agents)return;const by=p=>s.tasks.filter(t=>t.phase==p).length,W=s.demo?10800:21600
+$("top").textContent=`${Object.keys(s.agents).length} agents, ${by("Running")} running, ${by("Queued")} queued`+(s.demo?". Demo: the agents' work is made up, and a minute passes every second":"");$("bar").style.width=Math.min(100,100*s.spent/s.fleet.dollars_per_day)+"%";$("money").textContent=`$${s.spent.toFixed(2)} of $${s.fleet.dollars_per_day.toFixed(2)} spent today`;$("span").textContent=went(W).replace("h"," hours")
+$("lanes").innerHTML=Object.entries(s.agents).map(([n,a])=>`<div title="${E(a.task)}">${E(n)}</div><div class=lane>${s.tasks.filter(t=>t.agent==n&&t.started&&(t.finished||s.now)>s.now-W).map(t=>{const x=100*(1-(s.now-t.started)/W),e=100*(1-(s.now-(t.finished||s.now))/W);return`<i title="${E(t.name)}: ${t.phase}" style="left:${Math.max(0,x)}%;width:${e-Math.max(0,x)}%;background:${C(t.phase)}"></i>`}).join("")}</div><div><button data-n="${E(n)}">Run</button></div>`).join("")
+document.querySelectorAll("#lanes button").forEach(b=>b.onclick=()=>run(b.dataset.n))
+$("tasks").innerHTML="<tr><th>Task<th>State<th>Cause<th>Took<th>Cost<th style='width:50%'>Result</tr>"+s.tasks.slice(0,60).map(t=>{const r=t.result||t.message||"",long=r.length>110||t.patch;return`<tr><td class=n>${E(t.name)}</td><td class=n style="color:${C(t.phase)}">${t.phase}</td><td class="n dim">${E(t.cause)}</td><td class=n>${t.started?went((t.finished||s.now)-t.started):""}</td><td class=n>${t.dollars?"$"+t.dollars.toFixed(2):""}</td><td>${long?`<details data-n="${E(t.name)}" ${open.has(t.name)?"open":""}><summary>${E(r.slice(0,110))}${r.length>110?"…":""}</summary><pre>${E(r)}${t.patch?"\n\n"+E(t.patch):""}</pre></details>`:E(r)}</td></tr>`}).join("")
+document.querySelectorAll("details").forEach(d=>d.ontoggle=()=>d.open?open.add(d.dataset.n):open.delete(d.dataset.n))}
+tick()
+</script></html>

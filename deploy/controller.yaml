@@ -1,0 +1,54 @@
+# The controller, and exactly what it's allowed to do. It can't read your keys: only the agents' pods are given those.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: fleet}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: fleet}
+rules:
+- {apiGroups: [fleet.dylantombs.github.io], resources: [agents], verbs: [get, list]}
+- {apiGroups: [fleet.dylantombs.github.io], resources: [tasks], verbs: [get, list, create, delete]}
+- {apiGroups: [fleet.dylantombs.github.io], resources: [tasks/status], verbs: [patch]}
+- {apiGroups: [fleet.dylantombs.github.io], resources: [tasks/finalizers], verbs: [update]}
+- {apiGroups: [batch], resources: [jobs], verbs: [list, create]}
+- {apiGroups: [""], resources: [pods], verbs: [list]}
+- {apiGroups: [""], resources: [pods/log], verbs: [get]}
+- {apiGroups: [""], resources: [configmaps], resourceNames: [fleet], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: fleet}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: fleet}
+subjects: [{kind: ServiceAccount, name: fleet}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: fleet}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: fleet}}
+  template:
+    metadata: {labels: {app: fleet}}
+    spec:
+      serviceAccountName: fleet
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+      - name: fleet
+        image: fleet-controller:local
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: WEBHOOK_SECRET
+          valueFrom: {secretKeyRef: {name: fleet-webhook, key: secret, optional: true}}
+        ports: [{containerPort: 8081, name: events}]
+        resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 256Mi}}
+        securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+# Agents can't be reached by anything.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agents}
+spec:
+  podSelector: {matchLabels: {fleet: task}}
+  policyTypes: [Ingress]

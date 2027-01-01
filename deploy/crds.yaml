@@ -1,0 +1,82 @@
+# Two new kinds of object, so `kubectl get agents` and `kubectl get tasks` work like anything else in Kubernetes.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: agents.fleet.dylantombs.github.io}
+spec:
+  group: fleet.dylantombs.github.io
+  scope: Namespaced
+  names: {kind: Agent, plural: agents, singular: agent, shortNames: [ag]}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    additionalPrinterColumns:
+    - {name: Provider, type: string, jsonPath: .spec.provider}
+    - {name: Every, type: string, jsonPath: .spec.every}
+    - {name: "On", type: string, jsonPath: .spec.on}
+    - {name: Then, type: string, jsonPath: .spec.then}
+    - {name: Paused, type: boolean, jsonPath: .spec.paused}
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            required: [provider, task]
+            properties:
+              provider: {type: string, enum: [claude, chatgpt, gemini, grok]}
+              task: {type: string, minLength: 1}
+              model: {type: string}
+              repo: {type: string}
+              image: {type: string}
+              every: {type: string}
+              "on": {type: array, items: {type: string}}
+              then: {type: array, items: {type: string}}
+              minutes: {type: number, minimum: 1}
+              retries: {type: integer, minimum: 0, maximum: 5}
+              dollars: {type: number, minimum: 0.01}
+              priority: {type: integer}
+              edit: {type: boolean}
+              shell: {type: boolean}
+              paused: {type: boolean}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: tasks.fleet.dylantombs.github.io}
+spec:
+  group: fleet.dylantombs.github.io
+  scope: Namespaced
+  names: {kind: Task, plural: tasks, singular: task, shortNames: [at]}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    subresources: {status: {}}
+    additionalPrinterColumns:
+    - {name: Agent, type: string, jsonPath: .spec.agent}
+    - {name: Phase, type: string, jsonPath: .status.phase}
+    - {name: Cause, type: string, jsonPath: .spec.cause}
+    - {name: Dollars, type: number, jsonPath: .status.dollars}
+    - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            required: [agent]
+            properties:
+              agent: {type: string}
+              input: {type: string, maxLength: 100000}
+              cause: {type: string}
+              depth: {type: integer}
+          status:
+            type: object
+            properties:
+              phase: {type: string, enum: [Queued, Running, Succeeded, Failed]}
+              started: {type: number}
+              finished: {type: number}
+              dollars: {type: number}
+              result: {type: string}
+              patch: {type: string}
+              message: {type: string}

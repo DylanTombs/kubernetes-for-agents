@@ -1,16 +1,14 @@
 # Kubernetes for agents
 
-Run a fleet of AI agents on a schedule. Each one starts on time in its own container, gets stopped if it's stuck, retried if it crashes, and can only spend what you allow.
+Run a fleet of AI agents the way companies run software. They start on a schedule or when something happens, hand work to each other, retry when they crash, and stop at a daily budget. Claude, ChatGPT, Gemini and Grok can all be in the same fleet.
 
-![Agents starting, finishing and crashing in the Kubernetes dashboard](docs/demo.gif)
+![The dashboard: seven agents, what each one is doing, and what the finished ones said](docs/dashboard.png)
 
-*The demo fleet, sped up. Kubernetes and the dashboard are real. The machines and the agents' work are simulated, and Clawd was added in the edit.*
-
-Kubernetes already does this for normal software. This repo is the small bit in between: you describe your agents in [one file](agents.toml), and it turns them into Kubernetes jobs.
+*The demo fleet. Kubernetes, the queue and the dashboard are real. The machines and the agents' answers are made up.*
 
 ## Try the demo (free)
 
-No Docker, no API key, and nothing calls a model.
+No Docker, no API key, and nothing calls a model. A minute passes every second, so there's always something happening.
 
 ```bash
 brew install kwok kubectl k9s
@@ -18,66 +16,100 @@ git clone https://github.com/DylanTombs/kubernetes-for-agents.git && cd kubernet
 ./demo.sh
 ```
 
-You'll see agents come in as Pending, turn Running, then Complete. The Grok one is set to crash, so you can see what that looks like. Press ctrl-c to leave, then `./demo.sh down` to delete it.
+The first start takes about a minute. Then, in a second terminal, break something and watch an agent pick it up:
+
+```bash
+./demo.sh event tests-failed
+```
+
+`./demo.sh down` deletes it.
 
 ## Run real agents
 
-You need [Docker](https://docs.docker.com/get-started/get-docker/) running, [kind](https://kind.sigs.k8s.io) and [kubectl](https://kubernetes.io/docs/tasks/tools/), Python 3.11 or later, and an Anthropic API key. **This spends real money**, so start with one agent.
+You need [Docker](https://docs.docker.com/get-started/get-docker/) running, [kind](https://kind.sigs.k8s.io), [kubectl](https://kubernetes.io/docs/tasks/tools/), Python 3.11 or later, and an API key for each provider you use. **This spends real money**, so start with one agent and a small budget.
 
-1. Edit [agents.toml](agents.toml). Each agent is a few lines:
+1. Describe your fleet in [agents.toml](agents.toml). Here, one agent finds a problem, a second fixes it, and a third checks the fix:
 
    ```toml
-   [agents.claude-review-prs]
-   every = "*/15 * * * *"
-   repo = "https://github.com/you/your-project"
-   task = "Review the last commit. List real problems with file and line, or say there are none."
-   dollars = 0.50
+   [fleet]
+   at_once = 3
+   dollars_per_day = 5.00
+
+   [agents.find-problems]
+   every = "0 2 * * *"
+   task = "Read the last day of commits. Find the one most likely to cause a bug."
+   then = ["fix-problem"]
+
+   [agents.fix-problem]
+   task = "Fix the problem described in the input. Keep it small and add a test."
+   edit = true
+   then = ["check-fix"]
    ```
 
-2. Start it, and run one now instead of waiting:
+2. Start it, and run one now:
 
    ```bash
    export ANTHROPIC_API_KEY=...
    ./fleet.sh up
-   ./fleet.sh now claude-review-prs
-   ./fleet.sh logs claude-review-prs
+   ./fleet.sh run find-problems
+   ./fleet.sh dashboard
    ```
 
-3. `./fleet.sh pause` stops new ones starting. `./fleet.sh down` deletes everything.
+3. Read what came back with `./fleet.sh result TASK`, or get the change with `./fleet.sh patch TASK`. `./fleet.sh stop` stops everything, and `./fleet.sh down` deletes it.
 
-## What keeps them under control
+Change `agents.toml` and run `./fleet.sh apply` to update the fleet.
 
-| Problem | What handles it |
+## What each setting does
+
+| Setting | What it does |
 |---|---|
-| It gets stuck | `minutes`: Kubernetes kills it when the time is up |
-| It crashes | `retries`: a fresh container tries again, then gives up |
-| It's still going when the next one is due | the new one is skipped, so you never get two copies |
-| It spends too much | `dollars`: Claude Code stops at the limit, for each go |
-| It tries something it shouldn't | its own container, not root, with no access to the cluster |
-
-A retry is a new go with its own limit, so the most a run can cost is `dollars` times one more than `retries`.
-
-**What it doesn't do:** these agents can run commands and reach the internet, and they hold your API key. Only point them at code you trust. They read public repos and print their answer. They can't push or open PRs unless you give them a way to.
+| `every` | Runs on a schedule, in [cron](https://crontab.guru) format and UTC |
+| `on` | Runs when something happens, such as `tests-failed` |
+| `then` | Hands the result, and any change, to another agent |
+| `priority` | Goes ahead of other work in the queue |
+| `minutes`, `retries`, `dollars` | Limits for one go. Kubernetes enforces the time, and Claude Code stops at the dollars |
+| `dollars_per_day`, `at_once` | Limits for the whole fleet |
+| `edit` | Lets it change files in its own copy of the repo |
+| `shell` | Lets it run commands. Off unless you turn it on |
+| `provider`, `model` | `claude`, `chatgpt`, `gemini` or `grok` |
 
 ## How it works
 
 ```
-agents.toml ──► fleet.py ──► CronJob ──► Job ──► Pod ──► claude -p "your task"
- you edit this   checks it    the schedule  one go  a container
+ schedule ─┐
+ event ────┼─► task ─► queue ─► budget ok? ─► Job ─► agent in its own container
+ you ──────┤                                                     │
+           └────────────── then ◄── result saved ◄───────────────┘
 ```
 
-- [fleet.py](fleet.py) turns the file into CronJobs. This is the part to read first.
-- [image/](image) is the container: git, Python and Claude Code.
-- [demo/stages.yaml](demo/stages.yaml) tells the simulator how long fake agents take, and that Grok crashes.
+Agents and tasks are real Kubernetes objects, so `kubectl get agents` and `kubectl get tasks` work. The [controller](fleet/controller.py) is the part to read. Every second it looks at the cluster and does whatever is missing, which is how Kubernetes itself works. It keeps nothing in memory, so you can kill it halfway and the next one carries on.
 
-To use another model's agent, build an image that reads `TASK` and `REPO`, and set `image` for that agent.
+- **The budget counts the worst case.** A task only starts if the day's money covers every retry. Only Claude Code reports what it spent, so the others are charged their full limit.
+- **An agent never runs next to itself,** and work is handed on six times at most, so two agents can't go round in circles.
+- **Agents are boxed in:** their own container, not root, no access to the cluster, and only their own API key. The controller can't read the keys at all.
 
-## Where to take it
+| File | What it is |
+|---|---|
+| [fleet/](fleet) | The controller, the schedules, the dashboard and the `agents.toml` check |
+| [image/](image) | The agents' container, and how each provider is run |
+| [deploy/](deploy) | The new Kubernetes objects, and what the controller may do |
 
-- Send each answer somewhere useful, like Slack or a GitHub issue.
-- Start an agent when something happens, such as a failed build, instead of on a timer.
-- Use [Agent Sandbox](https://github.com/kubernetes-sigs/agent-sandbox), the Kubernetes project for agents that need to stay alive, keep files and run code you don't trust.
+## Events from GitHub
 
-Simulated machines by [kwok](https://kwok.sigs.k8s.io), whose default stages `demo/stages.yaml` is based on (Apache-2.0). Dashboard by [k9s](https://k9scli.io).
+Webhooks signed GitHub's way work as they are. Make a secret, restart the controller, and send them to `/events/NAME` on port 8081:
 
-[MIT](LICENSE)
+```bash
+kubectl create secret generic fleet-webhook --from-literal=secret=SOMETHING_LONG
+kubectl rollout restart deployment/fleet
+```
+
+Getting a public address to your laptop is up to you. Without the secret, that port never opens.
+
+## Before you trust it
+
+- Agents can reach the internet and hold an API key. With `shell = true`, one that's been tricked by something it read could send that key somewhere. Use keys with a low spending limit, and only point agents at code you trust.
+- They print their answer and their change. They can't push or open PRs.
+- Grok's tool only runs unattended with everything allowed, so it needs `shell = true`.
+- This is for learning, on one computer. For agents that stay alive, keep files or run code you don't trust, look at [Agent Sandbox](https://github.com/kubernetes-sigs/agent-sandbox), the Kubernetes project for that.
+
+Tests: `python3 -m unittest discover -s tests`. Simulated machines by [kwok](https://kwok.sigs.k8s.io), whose default stages `demo/stages.yaml` is based on (Apache-2.0). [MIT](LICENSE)

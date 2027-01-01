@@ -1,4 +1,4 @@
-# kwok timing rules (from kwok's stage-fast.yaml): agents run 2.5-14 s; grok crashes within 3 s
+# How long fake agents take (based on kwok's stage-fast.yaml): they run 2.5-14 s, and grok crashes about half the time
 apiVersion: kwok.x-k8s.io/v1alpha1
 kind: Stage
 metadata:
@@ -151,6 +151,7 @@ kind: Stage
 metadata:
   name: pod-crash
 spec:
+  weight: 1
   delay:
     durationMilliseconds: 1000
     jitterDurationMilliseconds: 3000
@@ -164,7 +165,7 @@ spec:
       - image: {{ $item.image | Quote }}
         name: {{ $item.name | Quote }}
         ready: false
-        restartCount: 2
+        restartCount: 1
         started: false
         state:
           waiting:
@@ -187,7 +188,7 @@ spec:
       operator: In
       values:
       - Job
-    - key: .metadata.labels.agent
+    - key: .metadata.labels.provider
       operator: In
       values:
       - grok
@@ -197,8 +198,51 @@ spec:
 apiVersion: kwok.x-k8s.io/v1alpha1
 kind: Stage
 metadata:
+  name: pod-fail
+spec:
+  delay:
+    durationMilliseconds: 3000
+  next:
+    statusTemplate: |
+      {{ $now := Now }}
+      containerStatuses:
+      {{ range .spec.containers }}
+      - image: {{ .image | Quote }}
+        name: {{ .name | Quote }}
+        ready: false
+        restartCount: 1
+        started: false
+        state:
+          terminated:
+            exitCode: 1
+            finishedAt: {{ $now | Quote }}
+            reason: Error
+            message: '{"error": "lost the connection", "dollars": 0.02}'
+            startedAt: {{ $now | Quote }}
+      {{ end }}
+      phase: Failed
+  resourceRef:
+    apiGroup: v1
+    kind: Pod
+  selector:
+    matchExpressions:
+    - key: .metadata.deletionTimestamp
+      operator: DoesNotExist
+    - key: .status.phase
+      operator: In
+      values:
+      - Running
+    - key: .status.containerStatuses.[].state.waiting.reason
+      operator: In
+      values:
+      - CrashLoopBackOff
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
   name: pod-complete
 spec:
+  weight: 1
   delay:
     durationMilliseconds: 2500
     jitterDurationMilliseconds: 14000
@@ -219,6 +263,7 @@ spec:
             exitCode: 0
             finishedAt: {{ $now | Quote }}
             reason: Completed
+            message: {{ index $root.metadata.annotations "demo/result" | Quote }}
             startedAt: {{ $now | Quote }}
       {{ end }}
       phase: Succeeded
@@ -237,10 +282,9 @@ spec:
       operator: In
       values:
       - Job
-    - key: .metadata.labels.agent
-      operator: NotIn
-      values:
-      - grok
+    - key: .status.containerStatuses.[].state.waiting.reason
+      operator: DoesNotExist
+
 ---
 apiVersion: kwok.x-k8s.io/v1alpha1
 kind: Stage

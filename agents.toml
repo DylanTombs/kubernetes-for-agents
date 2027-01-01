@@ -1,24 +1,36 @@
-# Your agents. One block each: what it does, when it runs and where it must stop.
+# Your fleet. Edit this, then run ./fleet.sh apply
+
+[fleet]
+at_once = 3               # agents running at the same time
+dollars_per_day = 5.00    # nothing new starts if it could go over this
 
 [defaults]
-image = "agent:local"     # built by ./fleet.sh up
-minutes = 15              # killed after this long, so a stuck agent can't run forever
-retries = 1               # extra goes if it crashes
-dollars = 0.50            # the most one go can spend
+provider = "claude"       # claude, chatgpt, gemini or grok
 model = "sonnet"
-
-[agents.claude-fix-bugs]
-every = "*/10 * * * *"    # cron: every 10 minutes
 repo = "https://github.com/you/your-project"
-task = "Run the tests. If any fail, find out why and describe the smallest fix."
+minutes = 15              # stopped after this long
+retries = 1               # extra goes if it crashes
+dollars = 0.50            # most one go can spend
 
-[agents.claude-review-prs]
-every = "*/15 * * * *"
-repo = "https://github.com/you/your-project"
-task = "Review the last commit. List real problems with file and line, or say there are none."
+# Every night, one agent looks for problems...
+[agents.find-problems]
+every = "0 2 * * *"       # 2am UTC
+task = "Read the last day of commits. Find the one most likely to cause a bug and say exactly where and why."
+then = ["fix-problem"]
 
-[agents.claude-read-docs]
-every = "0 2 * * *"       # every night at 2am
-repo = "https://github.com/you/your-project"
-task = "Check the README against the code and list anything that is out of date."
-dollars = 1.00
+# ...a second one writes the fix...
+[agents.fix-problem]
+task = "Fix the problem described in the input. Keep it small and add a test."
+edit = true
+then = ["check-fix"]
+
+# ...and a third, which didn't write it, checks the work.
+[agents.check-fix]
+model = "opus"
+task = "The input has a problem and a change that should fix it. Say if the change is right, and list what it gets wrong."
+priority = 10             # goes ahead of other work in the queue
+
+# This one waits for something to happen: ./fleet.sh event tests-failed "the output"
+[agents.explain-failure]
+on = ["tests-failed"]
+task = "The input is from a failed build. Find the cause in the code and describe the smallest fix."
