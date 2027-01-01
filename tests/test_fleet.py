@@ -213,6 +213,7 @@ class FileTest(unittest.TestCase):
 class AgentTest(unittest.TestCase):
     def test_no_shell_unless_allowed(self):
         env = {"PROVIDER": "claude", "DOLLARS": "0.5"}
+        self.assertIn("--strict-mcp-config", run_agent.build(env, "x"))
         self.assertNotIn("Bash", " ".join(run_agent.build(env, "p")))
         self.assertIn("Bash", " ".join(run_agent.build({**env, "SHELL_ALLOWED": "1"}, "p")))
         self.assertIn("read-only", run_agent.build({**env, "PROVIDER": "chatgpt"}, "p"))

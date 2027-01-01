@@ -15,7 +15,7 @@ def build(env: dict, prompt: str) -> list:
     pick = ["--model", model] if model else []
     if kind == "claude":
         tools = ["Read", "Grep", "Glob", *(["Edit", "Write"] if edit else []), *(["Bash"] if shell else [])]
-        return ["claude", "-p", "--output-format", "json", "--max-budget-usd", env["DOLLARS"], "--tools", ",".join(tools), "--allowedTools", ",".join(tools), "--no-session-persistence", *pick]
+        return ["claude", "-p", "--output-format", "json", "--max-budget-usd", env["DOLLARS"], "--tools", ",".join(tools), "--allowedTools", ",".join(tools), "--strict-mcp-config", "--no-session-persistence", *pick]
     if kind == "chatgpt":  # the container is the sandbox when a shell is allowed
         return ["codex", "exec", "--skip-git-repo-check", "--sandbox", "danger-full-access" if shell else "workspace-write" if edit else "read-only", "--json", *pick, "-"]
     if kind == "gemini":
