@@ -1,0 +1,24 @@
+# Your agents. One block each: what it does, when it runs and where it must stop.
+
+[defaults]
+image = "agent:local"     # built by ./fleet.sh up
+minutes = 15              # killed after this long, so a stuck agent can't run forever
+retries = 1               # extra goes if it crashes
+dollars = 0.50            # the most one go can spend
+model = "sonnet"
+
+[agents.claude-fix-bugs]
+every = "*/10 * * * *"    # cron: every 10 minutes
+repo = "https://github.com/you/your-project"
+task = "Run the tests. If any fail, find out why and describe the smallest fix."
+
+[agents.claude-review-prs]
+every = "*/15 * * * *"
+repo = "https://github.com/you/your-project"
+task = "Review the last commit. List real problems with file and line, or say there are none."
+
+[agents.claude-read-docs]
+every = "0 2 * * *"       # every night at 2am
+repo = "https://github.com/you/your-project"
+task = "Check the README against the code and list anything that is out of date."
+dollars = 1.00

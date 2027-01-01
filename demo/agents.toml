@@ -1,0 +1,27 @@
+# The fleet from the video. Nothing here calls a model: the machines and the agents are simulated.
+[defaults]
+image = "demo"
+
+[agents.claude-fix-bugs]
+every = "*/10 * * * *"
+task = "fix the failing tests"
+
+[agents.chatgpt-write-tests]
+every = "0 * * * *"
+task = "write tests for the last change"
+
+[agents.gemini-read-docs]
+every = "0 2 * * *"
+task = "read the docs and list what changed"
+
+[agents.grok-watch-news]
+every = "*/5 * * * *"
+task = "watch the news"
+
+[agents.claude-review-prs]
+every = "*/15 * * * *"
+task = "review open pull requests"
+
+[agents.chatgpt-triage-issues]
+every = "*/30 * * * *"
+task = "sort new issues"

@@ -1,0 +1,4 @@
+views:
+  v1/pods:
+    sortColumn: AGE:asc
+    columns: [NAME, READY, STATUS, RESTARTS, NODE, AGE]
